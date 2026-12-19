@@ -24,6 +24,8 @@ HW = (512, 1024)
 HELD_OUT_CITY = "bremen"
 SEED = 537
 WEIGHTS = {"control": 1, "small_vru": 8}
+SWEEP = {f"w{w}": w for w in (1, 2, 4, 8, 16, 32)}
+MIOU_MARGIN = 0.5
 
 
 def save_json(path, data):
@@ -97,9 +99,9 @@ def load_base(repo, checkpoint, device):
     return model.to(device)
 
 
-def train_pair(base, rows, args, output, device):
+def train_models(base, rows, args, output, device, weights):
     models, optimizers = {}, {}
-    for name in WEIGHTS:
+    for name in weights:
         model = copy.deepcopy(base)
         # Keep BN statistics fixed and train only fusion and segmentation head.
         model.dfm.requires_grad_(True)
@@ -117,7 +119,7 @@ def train_pair(base, rows, args, output, device):
     torch.cuda.reset_peak_memory_stats()
     for epoch in range(1, args.epochs + 1):
         start = time.monotonic()
-        totals = dict.fromkeys(WEIGHTS, 0.0)
+        totals = dict.fromkeys(weights, 0.0)
         seen, focus_pixels = 0, 0
         for step, (rgb, labels, focus) in enumerate(loader, 1):
             x = rgb.to(device).permute(0, 3, 1, 2).float()
@@ -128,7 +130,7 @@ def train_pair(base, rows, args, output, device):
             if torch.rand(()).item() < 0.5:
                 x, y, focus = x.flip(-1), y.flip(-1), focus.flip(-1)
             seen += len(x)
-            for name, weight in WEIGHTS.items():
+            for name, weight in weights.items():
                 opt = optimizers[name]
                 opt.zero_grad(set_to_none=True)
                 logits = F.interpolate(models[name](x), HW, mode="bilinear", align_corners=True)
@@ -151,13 +153,33 @@ def train_pair(base, rows, args, output, device):
                     log.write(json.dumps(progress) + "\n")
         if not focus_pixels:
             raise ValueError("No small VRU targets were found")
+        if args.sweep and epoch not in args.save_epochs:
+            continue
         for name, model in models.items():
             if torch.equal(model.final_layer.conv2.weight, base.final_layer.conv2.weight):
                 raise RuntimeError(f"{name} did not update")
             tmp = output / f"{name}.tmp"
             torch.save(model.state_dict(), tmp)
             tmp.replace(output / f"{name}_epoch{epoch}.pt")
-    return models
+        if args.sweep or epoch == args.epochs:
+            yield epoch, models
+
+
+def select_checkpoint(reports, epochs):
+    candidates = []
+    for epoch in epochs:
+        control = reports[f"dev_w1_epoch{epoch}"]
+        for name, weight in SWEEP.items():
+            tag = f"dev_{name}_epoch{epoch}"
+            row = reports[tag]
+            if not row["small_vru"] or row["small_vru"] != control["small_vru"]:
+                raise ValueError("Inconsistent small VRU counts")
+            if row["mIoU_pct"] >= control["mIoU_pct"] - MIOU_MARGIN:
+                candidates.append((row["missed"], -row["mIoU_pct"], weight, epoch, tag))
+    _, _, weight, epoch, tag = min(candidates)
+    return dict(split="dev", weight=weight, epoch=epoch, treatment=tag,
+                checkpoint=f"w{weight}_epoch{epoch}.pt", control=f"w1_epoch{epoch}.pt",
+                miou_margin_pp=MIOU_MARGIN)
 
 
 def evaluate(model, rows, folder, device, provenance):
@@ -189,8 +211,11 @@ def main():
     parser.add_argument("--batch-size", type=int, default=2)
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--smoke", action="store_true", help="Four train frames and two dev frames only")
+    parser.add_argument("--sweep", action="store_true", help="Six loss weights, Bremen evaluation only")
     args = parser.parse_args()
-    args.epochs = 1 if args.smoke else 2
+    args.epochs = 1 if args.smoke else (10 if args.sweep else 2)
+    args.save_epochs = [1] if args.smoke else ([2, 5, 10] if args.sweep else [1, 2])
+    weights = SWEEP if args.sweep else WEIGHTS
     if args.batch_size < 1 or args.workers < 0:
         parser.error("Invalid loader settings")
     device = torch.device("cuda:0")
@@ -200,8 +225,9 @@ def main():
     rows, dev = training_split(args.cityscapes_root)
     if args.smoke:
         rows, dev = rows[:4], dev[:2]
-    val = [] if args.smoke else bench.discover_cityscapes_val(str(args.cityscapes_root))
-    if not args.smoke and (len(val) != 500 or len({r["id"] for r in val}) != 500
+    use_val = not (args.smoke or args.sweep)
+    val = bench.discover_cityscapes_val(str(args.cityscapes_root)) if use_val else []
+    if use_val and (len(val) != 500 or len({r["id"] for r in val}) != 500
                            or any(not r["instance"] for r in val)):
         raise ValueError("Expected 500 unique validation frames with instance masks")
     if {r["id"] for r in rows + dev} & {r["id"] for r in val}:
@@ -220,27 +246,37 @@ def main():
                 gpu_name=torch.cuda.get_device_name(device), slurm_job_id=os.environ.get("SLURM_JOB_ID"),
                 image=os.environ.get("SEG_IMAGE"), seed=SEED, model="pidnet-s",
                 align_corners=True, precision="FP32 (TF32 disabled)", preproc_device="gpu",
-                train_batch_size=args.batch_size, epochs=args.epochs, loss_multipliers=WEIGHTS,
+                train_batch_size=args.batch_size, epochs=args.epochs, loss_multipliers=weights,
+                save_epochs=args.save_epochs, sweep=args.sweep, workers=args.workers,
                 train_images=len(rows), dev_images=len(dev), held_out_city=HELD_OUT_CITY,
                 trainable_modules=["dfm", "final_layer"], lr=0.001, momentum=0.9, weight_decay=0.0005)
     save_json(output / "config.json", meta)
     print(json.dumps(meta), flush=True)
-    models = train_pair(base, rows, args, output, device)
     reports = {}
-    # Fixed final epoch, no selection or tuning on official validation.
-    for split, samples in [("dev", dev), ("val", val)]:
-        if not samples:
-            continue
-        for name in ["pretrained", *models]:
-            path = args.checkpoint if name == "pretrained" else output / f"{name}_epoch{args.epochs}.pt"
-            model = base if name == "pretrained" else models[name]
-            if name != "pretrained":
-                model.load_state_dict(torch.load(path, map_location="cpu", weights_only=True), strict=True)
-            tag = f"{split}_{name}"
-            info = dict(meta, split=split, treatment=name, checkpoint=str(path),
-                        checkpoint_sha256=digest(path), batch_size=1, warmup=10, save_preds=False)
-            reports[tag] = evaluate(model, samples, output / tag, device, info)
-            save_json(output / "comparison.json", reports)
+    for epoch, models in train_models(base, rows, args, output, device, weights):
+        for split, samples in [("dev", dev), ("val", val)]:
+            if not samples:
+                continue
+            for name in ["pretrained", *models]:
+                original = name == "pretrained"
+                if original and f"{split}_pretrained" in reports:
+                    continue
+                path = args.checkpoint if original else output / f"{name}_epoch{epoch}.pt"
+                model = base if original else models[name]
+                if not original:
+                    model.load_state_dict(torch.load(path, map_location="cpu", weights_only=True), strict=True)
+                tag = f"{split}_{name}"
+                if args.sweep and not original:
+                    tag += f"_epoch{epoch}"
+                info = dict(meta, split=split, treatment=name, checkpoint=str(path),
+                            epoch=0 if original else epoch, checkpoint_sha256=digest(path),
+                            batch_size=1, warmup=10, save_preds=False)
+                reports[tag] = evaluate(model, samples, output / tag, device, info)
+                save_json(output / "comparison.json", reports)
+    if args.sweep and not args.smoke:
+        selection = select_checkpoint(reports, args.save_epochs)
+        save_json(output / "selection.json", selection)
+        print("Bremen selection", selection, flush=True)
     save_json(output / "complete.json", {"completed_utc": datetime.now(timezone.utc).isoformat()})
     print("Complete", output, flush=True)
 

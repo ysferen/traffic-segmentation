@@ -1,5 +1,27 @@
 # PIDNet-S on Ultramarine
 
+## Weight sweep after job 37574
+
+From the idle checkout on Ultramarine, run
+
+```bash
+cd ~/tesla/repo && git pull --ff-only && python3 -B scripts/hpc/submit.py sweep
+```
+
+One allocation runs a six-arm smoke check, then starts from the original weights.
+All arms share the same 2,659 training frames, batches and flips. Loss weights are
+1, 2, 4, 8, 16 and 32. Each arm saves checkpoints at epochs 2, 5 and 10. Allow
+at least 1 GiB of free quota. Only the 316 Bremen frames are scored in this job.
+
+In `../runs/pidnet-s_JOBID_sweep/`, check `complete.json` before reporting.
+`comparison.json` contains the pretrained reference and 18 development results.
+`selection.json` names the checkpoint with the fewest complete misses among
+those within 0.5 mIoU points of or above the same-epoch control. Ties favor
+higher mIoU, then lower weight, then earlier epoch. The control can win.
+Treat the margin as an experimental choice. Inspect per-class IoU and the
+below-5% miss rates in each summary before interpreting the result. Official
+validation of the selected checkpoint and matched control is a separate step.
+
 Submit from a dedicated clone on the login node. The training job uses one GPU, eight CPU cores and 32 GiB of RAM in the batch partition for up to four hours. Like VideoQA it uses the local Pyxis image at `~/containers/pytorch_24.03.sqsh` and separate sibling directories for logs and runs. No pip install or model download occurs during the job.
 
 ## Clone once

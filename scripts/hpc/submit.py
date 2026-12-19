@@ -77,7 +77,7 @@ def git(*args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("check", "smoke", "train"))
+    parser.add_argument("mode", choices=("check", "smoke", "train", "sweep"))
     args = parser.parse_args()
     if git("status", "--porcelain"):
         raise ValueError("Submit from a clean checkout. Check git status first.")
@@ -111,7 +111,7 @@ def main():
     cmd.extend(["scripts/hpc/finetune.slurm", args.mode])
     job = subprocess.check_output(cmd, cwd=str(ROOT), env=env,
                                   universal_newlines=True).strip().split(";")[0]
-    suffix = "smoke" if args.mode == "smoke" else "paired"
+    suffix = "paired" if args.mode == "train" else args.mode
     print(f"Submitted {job}\nsqueue -j {job}\ntail -f ../logs/pidnet-{job}.log")
     print(f"cat ../runs/pidnet-s_{job}_{suffix}/comparison.json")
 
