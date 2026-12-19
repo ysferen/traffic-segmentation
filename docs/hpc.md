@@ -1,0 +1,79 @@
+# PIDNet-S on Ultramarine
+
+Submit from a dedicated clone on the login node. The training job uses one GPU, eight CPU cores and 32 GiB of RAM in the batch partition for up to four hours. Like VideoQA it uses the local Pyxis image at `~/containers/pytorch_24.03.sqsh` and separate sibling directories for logs and runs. No pip install or model download occurs during the job.
+
+## Clone once
+
+With GitHub access already configured for the private repository, run these commands on the cluster.
+
+```bash
+mkdir -p ~/traffic-segmentation
+cd ~/traffic-segmentation
+git clone https://github.com/ysferen/traffic-segmentation.git repo
+cd repo
+```
+
+If the cluster only has VideoQA's repository-specific key, create a separate read-only deploy key instead. Run this block on the cluster and add the printed **public** key to [the private repository's deploy keys](https://github.com/ysferen/traffic-segmentation/settings/keys/new). Leave write access unchecked.
+
+```bash
+mkdir -p ~/.ssh ~/traffic-segmentation
+key="$HOME/.ssh/traffic_segmentation_deploy"
+test -e "$key" || ssh-keygen -t ed25519 -N '' -C traffic-segmentation-hpc -f "$key"
+cat "$key.pub"
+```
+
+After adding the key, clone with the SSH URL.
+
+```bash
+cd ~/traffic-segmentation
+git clone -c core.sshCommand="ssh -i $HOME/.ssh/traffic_segmentation_deploy -o IdentitiesOnly=yes" git@github.com:ysferen/traffic-segmentation.git repo
+cd repo
+```
+
+## Submit
+
+```bash
+cd ~/traffic-segmentation/repo
+python3 -B scripts/hpc/submit.py train
+```
+
+The command checks inputs before calling Slurm and prints the job ID, monitoring command and result path. Use `check` in place of `train` for input checks only, or `smoke` for a short GPU job. The full job includes the smoke test. It starts training from the original weights only if the smoke test passes. Once a job ID is printed you can disconnect. Keep the checkout unchanged while queued or running. For subsequent updates use `git pull --ff-only` when idle.
+
+## If input checks fail
+
+The helper searches up to five levels below your home directory. It verifies the PIDNet source files and checkpoint against the local experiment's hashes, checks both splits and requires instance labels. To narrow the search or use scratch storage, set the relevant variables to absolute directories before submitting again. Example layout under `~/traffic-segmentation` follows.
+
+```bash
+export SEG_DATA="$HOME/traffic-segmentation/cityscapes"
+export SEG_PIDNET="$HOME/traffic-segmentation/PIDNet"
+export SEG_WEIGHTS="$HOME/traffic-segmentation/checkpoints"
+export SEG_IMAGE="$HOME/containers/pytorch_24.03.sqsh"
+python3 -B scripts/hpc/submit.py check
+```
+
+- `SEG_DATA` contains `leftImg8bit` and `gtFine`, each with `train` and `val`. Double nesting is accepted. A validation-only upload is insufficient. Training requires the original `labelIds` and `instanceIds` PNGs. If missing, stage the licensed train and val splits privately, outside the Git checkout. Check quota first.
+- `SEG_WEIGHTS` contains `PIDNet_S_Cityscapes_val.pt`. Reuse the checkpoint from the earlier benchmark.
+- `SEG_PIDNET` contains `models/pidnet.py`. If the upstream source is missing, use a fresh directory as shown below.
+
+```bash
+git clone https://github.com/XuJiacong/PIDNet.git ~/traffic-segmentation/PIDNet
+git -C ~/traffic-segmentation/PIDNet checkout --detach 4c158cf24ce432f0a8cb43364fae38d93cee0dc3
+```
+
+## Results and interpretation
+
+```bash
+cd ~/traffic-segmentation/repo
+squeue -u "$USER"
+# Replace 12345 with the printed job ID
+job=12345
+tail -n 40 "../logs/pidnet-$job.log"
+sacct -j "$job" --format=JobID,State,ExitCode,Elapsed
+cat "../runs/pidnet-s_${job}_paired/comparison.json"
+```
+
+Check for `complete.json` in the paired directory. Partial comparisons are written as each evaluation finishes. The `_smoke` directory is only an execution check. A fresh submission gets a new directory.
+
+The pilot tests whether increasing the training loss on small road users reduces complete misses at 512×1024. Both arms start from the same Cityscapes PIDNet-S checkpoint, freeze batch normalization statistics and update only the fusion and final segmentation layers. They share shuffled batches, flips and two fixed epochs with SGD. The control uses ordinary cross-entropy. The other arm weights sampled pixels from person, rider, motorcycle and bicycle instances smaller than 1,024 native pixels by 8. The multiplier is an experimental choice. Loss targets are subsampled at half resolution, so very small instances can disappear from supervision.
+
+The job trains on 2,659 training images and holds out the 316 Bremen frames for diagnostics. Pretraining may already have seen those frames. The fixed final checkpoints and original model are evaluated on the same 500 official validation images with native-resolution scoring. Read the three `val_*` rows for mIoU and complete misses over the same small road user count. Compare weighted training against both ordinary training and the original checkpoint. One seed is exploratory. Do not use timing from this training allocation as a controlled speed comparison.

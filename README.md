@@ -2,7 +2,7 @@
 
 How much speed do GCNet and PIDNet gain at lower input resolutions, and which small road users do they miss? This study compares pretrained S, M and L variants on Cityscapes validation images using an NVIDIA GTX 1060 and an A40.
 
-**Start here** · [Run a benchmark](docs/commands.md) · [Find results and check coverage](runs/README.md) · [Questions before the next phase](AGENTS.md#open-questions)
+**Start here** · [Fine-tune PIDNet-S on HPC](docs/hpc.md) · [Run a benchmark](docs/commands.md) · [Find results and check coverage](runs/README.md) · [Questions before the next phase](AGENTS.md#open-questions)
 
 The saved local PIDNet-S selection covers **five images**. Use the [run index](runs/README.md#local-pidnet-s) to identify the two complete runs before building a table.
 

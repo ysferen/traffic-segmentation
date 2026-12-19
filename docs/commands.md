@@ -49,6 +49,8 @@ To rank by missed small vulnerable road users, replace `--image-ids frankfurt_00
 
 ## HPC container
 
+For **fine-tuning**, use the [Slurm submission guide](hpc.md). The instructions below cover the separate inference launcher.
+
 [The Bash launcher](../scripts/hpc/run_bench_inside_v2.sh) runs inside an allocated GPU container. Stage the evaluator under `/work/scripts/`, model checkouts in `/work/GCNet` and `/work/PIDNet`, data in `/work/cityscapes` and weights in `/work/checkpoints`. Mount writable `/work/runs` and `/cache`. GCNet expects a cached package archive or the specified local Python 3.10 MMCV wheel and access to the other dependencies. Keep shell files in LF format.
 
 ```bash
@@ -56,7 +58,7 @@ To rank by missed small vulnerable road users, replace `--image-ids frankfurt_00
 MODEL=pidnet-s LIMIT=5 bash /work/scripts/hpc/run_bench_inside_v2.sh
 ```
 
-The launcher defaults to five images. Set `LIMIT=500` for the full validation split and `SAVE_PREDS=1` for masks. If the remote evaluator is still at its old location, set `SCRIPT=/work/eval_benchmark_v2.py` explicitly. The [historical HPC notes](history/HPC-README.md) cover an earlier SegFormer experiment. No current Slurm submission file is included here.
+The launcher defaults to five images. Set `LIMIT=500` for the full validation split and `SAVE_PREDS=1` for masks. If the remote evaluator is still at its old location, set `SCRIPT=/work/eval_benchmark_v2.py` explicitly. The [historical HPC notes](history/HPC-README.md) cover an earlier SegFormer experiment.
 
 ## Legacy commands
 
