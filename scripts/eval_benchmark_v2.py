@@ -473,6 +473,9 @@ def update_instance_recall(
                 s["zero_recall"] += 1
             if recall < miss_thresh:
                 s["missed_lt_thresh"] += 1
+            for cutoff in (25, 50, 75):
+                key_name = f"below_{cutoff}"
+                s[key_name] = s.get(key_name, 0) + int(100 * correct_px < cutoff * area_int)
 
     return img_summary
 
@@ -489,6 +492,8 @@ def summarize_instance_stats(inst_stats: Dict) -> Dict:
             "pixel_weighted_recall_pct": round(100.0 * s["sum_correct_px"] / max(1, s["sum_total_px"]), 3),
             "zero_recall_rate_pct": round(100.0 * s["zero_recall"] / n, 3),
             "missed_lt_5pct_rate_pct": round(100.0 * s["missed_lt_thresh"] / n, 3),
+            **{f"missed_lt_{c}pct_rate_pct": round(100 * s[f"below_{c}"] / n, 3)
+               for c in (25, 50, 75)},
         }
     return out
 
@@ -642,6 +647,16 @@ def evaluate_resolution(
         "num_images": len(samples),
         "mIoU_pct": round(miou, 4),
         "per_class_IoU_pct": per_class_iou,
+        "confusion_matrix_gt_by_pred": cm.tolist(),
+        "per_class_pixels": {
+            label: {
+                "precision_pct": round(100 * int(cm[i,i]) / int(col), 4) if col else None,
+                "recall_pct": round(100 * int(cm[i,i]) / int(row), 4) if row else None,
+                "false_positive": int(col - cm[i,i]),
+                "predicted": int(col), "ground_truth": int(row),
+            }
+            for i, (label, row, col) in enumerate(zip(CITYSCAPES_CLASSES, cm.sum(1), cm.sum(0)))
+        },
         "latency_forward_ms": {
             "median": round(float(np.median(fwd_arr)), 4),
             "p95": round(float(np.percentile(fwd_arr, 95)), 4),

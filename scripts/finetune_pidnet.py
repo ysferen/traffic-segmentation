@@ -101,11 +101,16 @@ def load_base(repo, checkpoint, device):
 
 def train_models(base, rows, args, output, device, weights):
     models, optimizers = {}, {}
+    gcnet = hasattr(base, "decode_head")
     for name in weights:
-        model = copy.deepcopy(base)
+        model = copy.deepcopy(base.decode_head if gcnet else base)
         # Keep BN statistics fixed and train only fusion and segmentation head.
-        model.dfm.requires_grad_(True)
-        model.final_layer.requires_grad_(True)
+        if gcnet:
+            model.head.requires_grad_(True)
+            model.conv_seg.requires_grad_(True)
+        else:
+            model.dfm.requires_grad_(True)
+            model.final_layer.requires_grad_(True)
         models[name] = model
         optimizers[name] = torch.optim.SGD(
             [p for p in model.parameters() if p.requires_grad], lr=0.001,
@@ -130,10 +135,13 @@ def train_models(base, rows, args, output, device, weights):
             if torch.rand(()).item() < 0.5:
                 x, y, focus = x.flip(-1), y.flip(-1), focus.flip(-1)
             seen += len(x)
+            if gcnet:
+                features = base.extract_feat(x)
             for name, weight in weights.items():
                 opt = optimizers[name]
                 opt.zero_grad(set_to_none=True)
-                logits = F.interpolate(models[name](x), HW, mode="bilinear", align_corners=True)
+                logits = F.interpolate(models[name](features if gcnet else x), HW,
+                                       mode="bilinear", align_corners=not gcnet)
                 ce = F.cross_entropy(logits, y, ignore_index=255, reduction="none")
                 pixel_weights = (y != 255).float() * (1 + (weight - 1) * focus.float())
                 loss = (pixel_weights * ce).sum() / pixel_weights.sum().clamp_min(1)
@@ -156,7 +164,9 @@ def train_models(base, rows, args, output, device, weights):
         if args.sweep and epoch not in args.save_epochs:
             continue
         for name, model in models.items():
-            if torch.equal(model.final_layer.conv2.weight, base.final_layer.conv2.weight):
+            before = base.decode_head.conv_seg if gcnet else base.final_layer.conv2
+            after = model.conv_seg if gcnet else model.final_layer.conv2
+            if torch.equal(after.weight, before.weight):
                 raise RuntimeError(f"{name} did not update")
             tmp = output / f"{name}.tmp"
             torch.save(model.state_dict(), tmp)
@@ -184,11 +194,13 @@ def select_checkpoint(reports, epochs):
 
 def evaluate(model, rows, folder, device, provenance):
     folder.mkdir()
-    wrapper = bench.PIDNetWrapper(model.eval(), "pidnet-s")
+    name = provenance["model"]
+    wrapper = (bench.GCNetWrapper(model.eval(), name, provenance["deploy_info"])
+               if name.startswith("gcnet") else bench.PIDNetWrapper(model.eval(), name))
     result = bench.evaluate_resolution(wrapper, rows, HW, device, folder,
-                                       warmup_iters=10, align_corners=True)
+                                       warmup_iters=10, align_corners=provenance["align_corners"])
     records = [json.loads(line) for line in
-               (folder / "pidnet-s_512x1024_per_image.jsonl").read_text().splitlines()]
+               (folder / f"{name}_512x1024_per_image.jsonl").read_text().splitlines()]
     ids = [r["id"] for r in records]
     if ids != [r["id"] for r in rows] or len(set(ids)) != len(rows):
         raise ValueError("Evaluation IDs do not match")

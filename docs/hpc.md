@@ -1,5 +1,28 @@
 # PIDNet-S on Ultramarine
 
+## Overnight transfer experiment
+
+From an idle checkout run `cd ~/tesla/repo && git pull --ff-only && bash scripts/hpc/overnight.sh`.
+The array uses at most one GPU at once, up to two hours per task. Keep the checkout
+unchanged until all tasks finish. Task numbers 0–2 are PIDNet-S/M/L and 3–5 are
+GCNet-S/M/L. Pass a task number to the launcher to retry only that model.
+If the GCNet archive is missing only PIDNet is queued. To submit the remaining tasks,
+set `SEG_CACHE` to the trusted directory containing the previous benchmark's
+`gcnet-pkgs.tar` and run `bash scripts/hpc/overnight.sh gcnet`.
+
+Each task checks four train and two development frames before the full comparison.
+The full run evaluates the original and fixed 1×, 4× and 8× arms at epoch five on
+500 validation images at 512×1024. PIDNet-S reuses job 37579 if available.
+PIDNet updates fusion and head. GCNet updates the main decode head only, then
+checks deployment conversion of the frozen backbone. GCNet .pt outputs contain
+decode-head weights only and require the matching original checkpoint.
+The 8× arm is primary and 4× exploratory. No validation-based selection.
+
+Use `../runs/transfer-JOBID/MODEL/complete.json` to verify completion.
+Full summaries include pixel confusion matrices, per-class precision and recall,
+false positives and instance recall thresholds. The separate smoke folder is
+excluded from reporting. Use dedicated isolated jobs for latency claims.
+
 ## Weight sweep after job 37574
 
 From the idle checkout on Ultramarine, run
