@@ -77,7 +77,7 @@ def git(*args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("check", "smoke", "train", "sweep", "both", "boundary", "depth"))
+    parser.add_argument("mode", choices=("check", "smoke", "train", "sweep", "both", "boundary", "depth", "combined"))
     args = parser.parse_args()
     if git("status", "--porcelain"):
         raise ValueError("Submit from a clean checkout. Check git status first.")
@@ -106,7 +106,7 @@ def main():
     for folder in ("logs", "runs"):
         (ROOT.parent / folder).mkdir(exist_ok=True)
     cmd = ["sbatch", "--parsable", "--export=ALL"]
-    if args.mode in ("both", "boundary", "depth"):
+    if args.mode in ("both", "boundary", "depth", "combined"):
         for group in (["boundary", "depth"] if args.mode == "both" else [args.mode]):
             job = subprocess.check_output(
                 cmd + ["--job-name=pid-" + group, "scripts/hpc/finetune.slurm", group],

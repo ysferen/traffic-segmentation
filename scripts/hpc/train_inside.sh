@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 case "${1:-}" in
-    smoke|train|sweep|boundary|depth) ;;
+    smoke|train|sweep|boundary|depth|combined) ;;
     *) echo "Unknown training group" >&2; exit 2 ;;
 esac
 args=(--cityscapes-root /cityscapes --pidnet-repo /pidnet
       --checkpoint /weights/PIDNet_S_Cityscapes_val.pt --batch-size 2 --workers 2)
 out="/runs/pidnet-s_${SLURM_JOB_ID:?}"
-if [[ $1 == boundary || $1 == depth ]]; then
+if [[ $1 == boundary || $1 == depth || $1 == combined ]]; then
     python3 -B -u scripts/study.py "$1" "${args[@]}" --smoke --output "${out}_smoke"
     python3 -B -u scripts/study.py "$1" "${args[@]}" --output "${out}_$1"
     exit 0

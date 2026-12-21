@@ -1,5 +1,27 @@
 # PIDNet-S on Ultramarine
 
+## Full-network weighting study
+
+From the idle HPC checkout run
+
+```bash
+cd ~/tesla/repo && git pull --ff-only && python3 -B scripts/hpc/submit.py combined
+```
+
+One GPU job runs a four-frame check first. Six independent PIDNet-S copies
+then share each batch of two frames, with sequential optimizer steps on the GPU.
+The inside and outer-ring multipliers are (4,1), (8,1), (8,2), (8,4), (8,8)
+and (4,2). Ring 1 means ordinary background loss. All use the same two-pixel
+outer region as the boundary study. Ignore labels receive no weight.
+
+All inference parameters update for ten epochs with fixed BN running statistics.
+The cosine schedule starts at 0.001 for fusion and head and 0.0001 elsewhere.
+Use the previous depth study's full_epoch5 and full_epoch10 as matched 1×
+controls. Compare each checkpoint only with the corresponding epoch.
+The job evaluates Bremen only. Read comparison.json and check complete.json
+in `../runs/pidnet-s_JOBID_combined/` for all twelve evaluations.
+Allow 1 GiB free for the smoke and study checkpoints and logs.
+
 ## Parallel PIDNet-S studies
 
 From an idle checkout run `cd ~/tesla/repo && git pull --ff-only && python3 -B scripts/hpc/submit.py both`.

@@ -18,7 +18,10 @@ from pidnet_inputs import CHECKPOINT_HASH, PIDNET_REV, SOURCE_HASHES, digest
 
 HEAD = ("dfm", "final_layer")
 LATE = HEAD + ("layer5", "layer5_", "layer5_d", "spp")
+COMBINED = {f"full_w{w}_ring{r}": (w, r)
+            for w, r in [(4, 1), (8, 1), (8, 2), (8, 4), (8, 8), (4, 2)]}
 PLANS = {
+    "combined": dict.fromkeys(COMBINED, 10),
     "boundary": {"ring2": 5, "ring4": 5, "ring8": 5, "continuous": 5},
     "depth": {"head_decay": 20, "partial": 10, "full": 10},
 }
@@ -42,6 +45,9 @@ def maps(y, area, group):
     near = F.max_pool2d(focus.float().unsqueeze(1), 5, stride=1, padding=2).squeeze(1) > 0
     # Never treat another road user, including crowds, as surrounding background.
     ring = near & (y != 11) & (y != 12) & (y != 17) & (y != 18)
+    if group == "combined":
+        return {name: valid * (1 + (w - 1) * focus.float() + (r - 1) * ring.float())
+                for name, (w, r) in COMBINED.items()}
     result = {f"ring{k}": valid * (1 + 7 * focus.float() + (k - 1) * ring.float())
               for k in (2, 4, 8)}
     result["continuous"] = valid * (1 + 7 * (area > 0).float() / (1 + (area.float() / 1024)**2))
@@ -52,7 +58,7 @@ def setup(base, arm, epochs):
     model = copy.deepcopy(base)
     # eval() fixes BN running statistics. Gradients still update unfrozen parameters.
     modules = LATE if arm == "partial" else HEAD
-    if arm == "full":
+    if arm == "full" or arm in COMBINED:
         model.requires_grad_(True)
     else:
         for name in modules:
@@ -66,7 +72,7 @@ def setup(base, arm, epochs):
         groups.append(dict(params=body, lr=0.0001))
     opt = torch.optim.SGD(groups, lr=0.001, momentum=0.9, weight_decay=0.0005)
     scheduler = None
-    if arm in PLANS["depth"]:
+    if arm in PLANS["depth"] or arm in COMBINED:
         scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
     return model, opt, scheduler
 
@@ -118,6 +124,9 @@ def main():
                 python=platform.python_version(), torch=torch.__version__, cuda_runtime=torch.version.cuda,
                 parameters={k:sum(p.numel() for p in m.parameters() if p.requires_grad)
                             for k,(m,_,_) in models.items()})
+    if group == "combined":
+        meta.update(inside_and_ring=COMBINED, ring_radius=2, schedule="cosine",
+                    head_lr=0.001, backbone_lr=0.0001, bn_running_stats="fixed")
     ft.save_json(out / "config.json", meta)
     loader = DataLoader(AreaImages(train), batch_size=args.batch_size, shuffle=True,
                         generator=torch.Generator().manual_seed(ft.SEED), num_workers=args.workers,
@@ -168,6 +177,8 @@ def main():
                 continue
             if torch.equal(model.final_layer.conv2.weight, base.final_layer.conv2.weight):
                 raise RuntimeError(f"No update in {arm}")
+            if arm in COMBINED and torch.equal(model.conv1[0].weight, base.conv1[0].weight):
+                raise RuntimeError(f"Frozen backbone in {arm}")
             tag = f"{arm}_epoch{epoch}"
             path = out / f"{tag}.pt"
             tmp = path.with_suffix(".tmp")
