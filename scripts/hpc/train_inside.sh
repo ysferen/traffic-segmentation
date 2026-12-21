@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 case "${1:-}" in
+    final) exec python3 -B -u scripts/final_eval.py ;;
     smoke|train|sweep|boundary|depth|combined) ;;
     *) echo "Unknown training group" >&2; exit 2 ;;
 esac

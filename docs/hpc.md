@@ -170,3 +170,20 @@ Check for `complete.json` in the paired directory. Partial comparisons are writt
 The pilot tests whether increasing the training loss on small road users reduces complete misses at 512×1024. Both arms start from the same Cityscapes PIDNet-S checkpoint, freeze batch normalization statistics and update only the fusion and final segmentation layers. They share shuffled batches, flips and two fixed epochs with SGD. The control uses ordinary cross-entropy. The other arm weights sampled pixels from person, rider, motorcycle and bicycle instances smaller than 1,024 native pixels by 8. The multiplier is an experimental choice. Loss targets are subsampled at half resolution, so very small instances can disappear from supervision.
 
 The job trains on 2,659 training images and holds out the 316 Bremen frames for diagnostics. Pretraining may already have seen those frames. The fixed final checkpoints and original model are evaluated on the same 500 official validation images with native-resolution scoring. Read the three `val_*` rows for mIoU and complete misses over the same small road user count. Compare weighted training against both ordinary training and the original checkpoint. One seed is exploratory. Do not use timing from this training allocation as a controlled speed comparison.
+
+## Final PIDNet-S validation
+
+From `~/tesla/repo`, run `git pull --ff-only && python3 -B scripts/hpc/submit.py final`.
+Keep the epoch-10 checkpoints and their matching development summaries under
+`../runs/pidnet-s_37693_depth` and `../runs/pidnet-s_37695_combined`. The launcher
+checks their hashes before submission and again inside the container.
+
+One GPU evaluates pretrained, full 1×, 4×, 8× and 8× with an 8× outer ring.
+Ring weight 1 leaves surrounding pixels at ordinary weight. All five variants use
+the same 500 official validation images at 512×1024, 768×1536 and 1024×2048.
+Use 512×1024 as the primary comparison because training used that size.
+The other sizes measure transfer across resolutions. No training runs here.
+
+Look in `../runs/pidnet-s_JOBID_final/`. Treat `comparison.json` as partial until
+`complete.json` exists. Each variant has a summary, per-image logs and three
+prediction folders. Keep all 7,500 masks on the cluster for panel selection.

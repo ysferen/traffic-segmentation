@@ -1,5 +1,6 @@
 """Shared PIDNet-S input checks. Only Python's standard library is needed."""
 import hashlib
+import json
 
 PIDNET_REV = "4c158cf24ce432f0a8cb43364fae38d93cee0dc3"
 SOURCE_HASHES = {
@@ -27,3 +28,22 @@ def check_source(repo):
 def check_weights(checkpoint):
     if digest(checkpoint) != CHECKPOINT_HASH:
         raise ValueError(f"Expected the original {WEIGHT_NAME} at {checkpoint}")
+
+
+def final_checkpoints(runs):
+    """Verify the fixed epoch-10 selection against the original development runs."""
+    depth = runs / "pidnet-s_37693_depth"
+    combined = runs / "pidnet-s_37695_combined"
+    selected = {"w1": (depth, "full"), "w4": (combined, "full_w4_ring1"),
+                "w8": (combined, "full_w8_ring1"), "w8_ring8": (combined, "full_w8_ring8")}
+    verified = {}
+    for name, (folder, arm) in selected.items():
+        path = folder / f"{arm}_epoch10.pt"
+        meta = json.loads((path.with_suffix("") / "summary.json").read_text())["provenance"]
+        sha = digest(path)
+        if (meta["checkpoint_sha256"] != sha or meta["treatment"] != arm
+                or meta["epoch"] != 10 or meta["smoke"] or meta["split"] != "dev"
+                or meta["input_sha256"] != CHECKPOINT_HASH):
+            raise ValueError(f"Unexpected training artifact for {path}")
+        verified[name] = (path, sha)
+    return verified

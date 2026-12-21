@@ -7,7 +7,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from pidnet_inputs import WEIGHT_NAME, check_source, check_weights
+from pidnet_inputs import WEIGHT_NAME, check_source, check_weights, final_checkpoints
 
 
 def discover(home):
@@ -77,7 +77,7 @@ def git(*args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("check", "smoke", "train", "sweep", "both", "boundary", "depth", "combined"))
+    parser.add_argument("mode", choices=("check", "smoke", "train", "sweep", "both", "boundary", "depth", "combined", "final"))
     args = parser.parse_args()
     if git("status", "--porcelain"):
         raise ValueError("Submit from a clean checkout. Check git status first.")
@@ -106,6 +106,9 @@ def main():
     for folder in ("logs", "runs"):
         (ROOT.parent / folder).mkdir(exist_ok=True)
     cmd = ["sbatch", "--parsable", "--export=ALL"]
+    if args.mode == "final":
+        final_checkpoints(ROOT.parent / "runs")
+        cmd.append("--job-name=pid-final")
     if args.mode in ("both", "boundary", "depth", "combined"):
         for group in (["boundary", "depth"] if args.mode == "both" else [args.mode]):
             job = subprocess.check_output(
@@ -122,6 +125,8 @@ def main():
     suffix = "paired" if args.mode == "train" else args.mode
     print(f"Submitted {job}\nsqueue -j {job}\ntail -f ../logs/pidnet-{job}.log")
     print(f"cat ../runs/pidnet-s_{job}_{suffix}/comparison.json")
+    if args.mode == "final":
+        print(f"Check completion with cat ../runs/pidnet-s_{job}_final/complete.json")
 
 
 if __name__ == "__main__":
