@@ -65,6 +65,8 @@ def targets(raw, instances):
 
 
 class TrainImages(Dataset):
+    make_targets = staticmethod(targets)
+
     def __init__(self, rows):
         self.rows = rows
 
@@ -81,7 +83,7 @@ class TrainImages(Dataset):
             instances = np.array(im, dtype=np.int32)
         if raw.shape != (1024, 2048) or raw.shape != instances.shape or raw.shape != rgb.shape[:2]:
             raise ValueError(f"Unexpected size for {row['id']}")
-        return rgb, *targets(raw, instances)
+        return rgb, *self.make_targets(raw, instances)
 
 
 def load_base(repo, checkpoint, device):

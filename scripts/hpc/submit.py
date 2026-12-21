@@ -77,7 +77,7 @@ def git(*args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("check", "smoke", "train", "sweep"))
+    parser.add_argument("mode", choices=("check", "smoke", "train", "sweep", "both", "boundary", "depth"))
     args = parser.parse_args()
     if git("status", "--porcelain"):
         raise ValueError("Submit from a clean checkout. Check git status first.")
@@ -106,6 +106,14 @@ def main():
     for folder in ("logs", "runs"):
         (ROOT.parent / folder).mkdir(exist_ok=True)
     cmd = ["sbatch", "--parsable", "--export=ALL"]
+    if args.mode in ("both", "boundary", "depth"):
+        for group in (["boundary", "depth"] if args.mode == "both" else [args.mode]):
+            job = subprocess.check_output(
+                cmd + ["--job-name=pid-" + group, "scripts/hpc/finetune.slurm", group],
+                cwd=str(ROOT), env=env, universal_newlines=True).strip().split(";")[0]
+            print(f"Submitted {group} {job}\ntail -n 10 ../logs/pidnet-{job}.log\n"
+                  f"cat ../runs/pidnet-s_{job}_{group}/comparison.json", flush=True)
+        return
     if args.mode == "smoke":
         cmd.append("--time=00:20:00")
     cmd.extend(["scripts/hpc/finetune.slurm", args.mode])

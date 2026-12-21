@@ -1,5 +1,31 @@
 # PIDNet-S on Ultramarine
 
+## Parallel PIDNet-S studies
+
+From an idle checkout run `cd ~/tesla/repo && git pull --ff-only && python3 -B scripts/hpc/submit.py both`.
+This requests two independent jobs, one GPU each for up to four hours each.
+The scheduler decides whether they overlap. If only one succeeds, use
+`boundary` or `depth` in place of `both` to submit only the missing job.
+Keep the checkout unchanged while either is queued or running.
+
+Each job runs a four-image smoke check before training. Results are in
+`../runs/pidnet-s_JOBID_GROUP/`. Require `complete.json` and read `comparison.json`.
+Both use the existing 2,659 training frames and evaluate on 316 Bremen frames only.
+
+- **boundary** updates fusion and head for five epochs at LR 0.001. Small VRUs
+  receive 8×. A two-pixel outer ring on the 512×1024 label grid receives 2×,
+  4× or 8× using square dilation. Other VRU pixels and ignored regions are
+  excluded from the ring. The fourth arm uses no ring and weights all labeled
+  VRU instances by `1 + 7 / (1 + (native_area / 1024)^2)`. Existing epoch-five
+  1×, 4× and 8× checkpoints from job 37579 are re-scored when available.
+- **depth** uses unweighted cross-entropy. Fusion and head use LR 0.001.
+  Additional parameters use LR 0.0001. All rates decay by cosine over each
+  arm's duration. Head plus fusion runs 20 epochs. Partial adds the three
+  stage-five branches and SPP for 10 epochs. Full updates all inference
+  model parameters for 10 epochs. Batch normalization running statistics stay
+  fixed. Evaluate at epochs 5, 10 and 20 where applicable. The different
+  cosine schedules mean these comparisons also reflect learning rate changes.
+
 ## Overnight transfer experiment
 
 From an idle checkout run `cd ~/tesla/repo && git pull --ff-only && bash scripts/hpc/overnight.sh`.
