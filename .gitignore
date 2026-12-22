@@ -32,3 +32,5 @@ __pycache__/
 *.csv
 *.jsonl
 *.pdf
+!/LICENSE
+!/CITATION.cff

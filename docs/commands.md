@@ -1,10 +1,10 @@
 # Running the benchmark
 
-Run from the workspace root so `./GCNet` and `./PIDNet` resolve correctly. These commands replace the original `sc.txt` examples. The current local setup uses Python 3.11, PyTorch 2.6.0+cu126, NumPy, Pillow and Matplotlib. GCNet also uses its bundled MMSegmentation, MMCV 2.2.0 and MMEngine 0.10.7. The [local compatibility change](../AGENTS.md#concerns) matters when recreating this setup.
+Run from the workspace root so `./GCNet` and `./PIDNet` resolve correctly. The current local setup uses Python 3.11, PyTorch 2.6.0+cu126, NumPy, Pillow and Matplotlib. GCNet also uses its bundled MMSegmentation, MMCV 2.2.0 and MMEngine 0.10.7. The [local compatibility change](../AGENTS.md#concerns) matters when recreating this setup.
 
 ## Local checks
 
-In PowerShell, set the path to the directory containing the six weights and the `Cityscapes` folder. The [data shortcut](../data/) opens this directory in Explorer. Adjust `$assets` on another machine. The v2 evaluator accepts both single and double nesting for `leftImg8bit` and `gtFine`.
+In PowerShell, set the path to the directory containing the six weights and the `Cityscapes` folder. Adjust `$assets` on another machine. The v2 evaluator accepts both single and double nesting for `leftImg8bit` and `gtFine`.
 
 ```powershell
 $assets = 'E:\Projects\Datasets\Computer Vision\Traffic Segmentation'
@@ -35,14 +35,16 @@ python -B scripts/eval_benchmark_v2.py --model pidnet-m --align-corners --checkp
 python -B scripts/eval_benchmark_v2.py --model pidnet-l --align-corners --checkpoint "$assets\PIDNet_L_Cityscapes_val.pt" @sweep
 ```
 
+For GCNet, check `provenance.deploy_info.reparameterized` in the summary before comparing speed. Measure forward and end-to-end latency separately on each GPU. The latter excludes file reads, scoring and saving.
+
 ## Failure panels
 
-Reuse the downloaded [A40 predictions](../runs/selected/hpc/) without rerunning inference. The visualizer reads RGB from the supplied dataset root. Use panels made with the original images for internal analysis only. Use matching blurred images before sharing publicly.
+Set `$gc` and `$pid` to full validation outputs generated with `--save-preds`. The paths below are examples from the original A40 runs. The visualizer reads RGB from the supplied dataset root. Use panels made with the original images for internal analysis only. Use matching blurred images before sharing publicly.
 
 ```powershell
 $gc = 'runs/selected/hpc/gcnet-s_37109_20261202-230132'
 $pid = 'runs/selected/hpc/pidnet-s_37110_20261202-230142'
-python -B scripts/visualize_failures.py --cityscapes-root $city --image-ids frankfurt_000001_014221 --pred "GCNet-S=$gc/preds/512x1024" --pred "PIDNet-S=$pid/preds/512x1024" --out-dir runs/failure_panels/progress
+python -B scripts/visualize_failures.py --cityscapes-root $city --image-ids frankfurt_000001_014221 --pred "GCNet-S=$gc/preds/512x1024" --pred "PIDNet-S=$pid/preds/512x1024" --out-dir runs/failure_panels/comparison
 ```
 
 To rank by missed small vulnerable road users, replace `--image-ids frankfurt_000001_014221` with `--rank-jsonl "$gc/gcnet-s_512x1024_per_image.jsonl" --rank-by small_vru_zero_recall --top-k 6`. Use a distinct output folder for each comparison to avoid overwriting panels.
@@ -58,7 +60,7 @@ For **fine-tuning**, use the [Slurm submission guide](hpc.md). The instructions 
 MODEL=pidnet-s LIMIT=5 bash /work/scripts/hpc/run_bench_inside_v2.sh
 ```
 
-The launcher defaults to five images. Set `LIMIT=500` for the full validation split and `SAVE_PREDS=1` for masks. If the remote evaluator is still at its old location, set `SCRIPT=/work/eval_benchmark_v2.py` explicitly. The [historical HPC notes](history/HPC-README.md) cover an earlier SegFormer experiment.
+The launcher defaults to five images. Set `LIMIT=500` for the full validation split and `SAVE_PREDS=1` for masks. If the remote evaluator is still at its old location, set `SCRIPT=/work/eval_benchmark_v2.py` explicitly.
 
 ## Legacy commands
 

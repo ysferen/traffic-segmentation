@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "Please cite this software and identify the commit used in your experiments."
+type: software
+title: "Reducing small road user misses in real-time semantic segmentation through spatial loss weighting"
+authors:
+  - given-names: "Yusuf Eren"
+    family-names: "Arı"
+repository-code: "https://github.com/ysferen/traffic-segmentation"
+license: MIT

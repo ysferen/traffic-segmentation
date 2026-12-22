@@ -1,11 +1,13 @@
-# PIDNet-S on Ultramarine
+# Cityscapes experiments on Slurm
+
+Start with [cloning the repository](#clone-once) and [checking the inputs](#if-input-checks-fail). The scripts target the Ultramarine batch partition and Pyxis. Adapt the partition, image and mounts to your cluster. The transfer array expects sibling directories named `cityscapes`, `PIDNet`, `GCNet`, and `checkpoints` next to `repo`.
 
 ## Full-network weighting study
 
 From the idle HPC checkout run
 
 ```bash
-cd ~/tesla/repo && git pull --ff-only && python3 -B scripts/hpc/submit.py combined
+cd ~/traffic-segmentation/repo && git pull --ff-only && python3 -B scripts/hpc/submit.py combined
 ```
 
 One GPU job runs a four-frame check first. Six independent PIDNet-S copies
@@ -24,7 +26,7 @@ Allow 1 GiB free for the smoke and study checkpoints and logs.
 
 ## Parallel PIDNet-S studies
 
-From an idle checkout run `cd ~/tesla/repo && git pull --ff-only && python3 -B scripts/hpc/submit.py both`.
+From an idle checkout run `cd ~/traffic-segmentation/repo && git pull --ff-only && python3 -B scripts/hpc/submit.py both`.
 This requests two independent jobs, one GPU each for up to four hours each.
 The scheduler decides whether they overlap. If only one succeeds, use
 `boundary` or `depth` in place of `both` to submit only the missing job.
@@ -50,7 +52,7 @@ Both use the existing 2,659 training frames and evaluate on 316 Bremen frames on
 
 ## Overnight transfer experiment
 
-From an idle checkout run `cd ~/tesla/repo && git pull --ff-only && bash scripts/hpc/overnight.sh`.
+From an idle checkout run `cd ~/traffic-segmentation/repo && git pull --ff-only && bash scripts/hpc/overnight.sh`.
 The array uses at most one GPU at once, up to two hours per task. Keep the checkout
 unchanged until all tasks finish. Task numbers 0–2 are PIDNet-S/M/L and 3–5 are
 GCNet-S/M/L. Pass a task number to the launcher to retry only that model.
@@ -71,12 +73,12 @@ Full summaries include pixel confusion matrices, per-class precision and recall,
 false positives and instance recall thresholds. The separate smoke folder is
 excluded from reporting. Use dedicated isolated jobs for latency claims.
 
-## Weight sweep after job 37574
+## Weight sweep
 
 From the idle checkout on Ultramarine, run
 
 ```bash
-cd ~/tesla/repo && git pull --ff-only && python3 -B scripts/hpc/submit.py sweep
+cd ~/traffic-segmentation/repo && git pull --ff-only && python3 -B scripts/hpc/submit.py sweep
 ```
 
 One allocation runs a six-arm smoke check, then starts from the original weights.
@@ -93,33 +95,16 @@ Treat the margin as an experimental choice. Inspect per-class IoU and the
 below-5% miss rates in each summary before interpreting the result. Official
 validation of the selected checkpoint and matched control is a separate step.
 
-Submit from a dedicated clone on the login node. The training job uses one GPU, eight CPU cores and 32 GiB of RAM in the batch partition for up to four hours. Like VideoQA it uses the local Pyxis image at `~/containers/pytorch_24.03.sqsh` and separate sibling directories for logs and runs. No pip install or model download occurs during the job.
+Submit from a dedicated clone on the login node. The training job uses one GPU, eight CPU cores and 32 GiB of RAM in the batch partition for up to four hours. It uses the local Pyxis image at `~/containers/pytorch_24.03.sqsh` and separate sibling directories for logs and runs. No pip install or model download occurs during the job.
 
 ## Clone once
 
-With GitHub access already configured for the private repository, run these commands on the cluster.
+Clone the public repository on the cluster. No deploy key is needed.
 
 ```bash
 mkdir -p ~/traffic-segmentation
 cd ~/traffic-segmentation
 git clone https://github.com/ysferen/traffic-segmentation.git repo
-cd repo
-```
-
-If the cluster only has VideoQA's repository-specific key, create a separate read-only deploy key instead. Run this block on the cluster and add the printed **public** key to [the private repository's deploy keys](https://github.com/ysferen/traffic-segmentation/settings/keys/new). Leave write access unchecked.
-
-```bash
-mkdir -p ~/.ssh ~/traffic-segmentation
-key="$HOME/.ssh/traffic_segmentation_deploy"
-test -e "$key" || ssh-keygen -t ed25519 -N '' -C traffic-segmentation-hpc -f "$key"
-cat "$key.pub"
-```
-
-After adding the key, clone with the SSH URL.
-
-```bash
-cd ~/traffic-segmentation
-git clone -c core.sshCommand="ssh -i $HOME/.ssh/traffic_segmentation_deploy -o IdentitiesOnly=yes" git@github.com:ysferen/traffic-segmentation.git repo
 cd repo
 ```
 
@@ -173,7 +158,9 @@ The job trains on 2,659 training images and holds out the 316 Bremen frames for 
 
 ## Final PIDNet-S validation
 
-From `~/tesla/repo`, run `git pull --ff-only && python3 -B scripts/hpc/submit.py final`.
+The original run IDs below are fixed in `final_checkpoints` in [pidnet_inputs.py](../scripts/pidnet_inputs.py). For a fresh study, substitute your depth and combined job IDs there and commit the path changes before submission. The launcher requires a clean checkout.
+
+From `~/traffic-segmentation/repo`, run `git pull --ff-only && python3 -B scripts/hpc/submit.py final`.
 Keep the epoch-10 checkpoints and their matching development summaries under
 `../runs/pidnet-s_37693_depth` and `../runs/pidnet-s_37695_combined`. The launcher
 checks their hashes before submission and again inside the container.
